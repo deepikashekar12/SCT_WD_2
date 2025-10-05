@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Reliable Stopwatch</title>
+  <style>
+    :root{
+      --bg1:#84fab0;
+      --bg2:#8fd3f4;
+      --card:#ffffff;
+      --accent:#ff9800;
+      --ok:#4caf50;
+      --bad:#f44336;
+      --info:#2196f3;
+    }
+    *{box-sizing:border-box;font-family:"Poppins",sans-serif}
+    body{
+      margin:0; min-height:100vh;
+      display:flex; align-items:center; justify-content:center;
+      background:linear-gradient(135deg,var(--bg1),var(--bg2));
+    }
+
+    .card{
+      width:380px; max-width:95%;
+      background:var(--card);
+      padding:28px;
+      border-radius:14px;
+      box-shadow:0 10px 30px rgba(0,0,0,0.18);
+      text-align:center;
+    }
+
+    h1{font-size:1.1rem;margin-bottom:8px;color:#222}
+    .display{
+      font-size:2.4rem;
+      letter-spacing:4px;
+      color:#111;
+      margin:12px 0 18px;
+    }
+
+    .controls{display:flex; gap:10px; justify-content:center; flex-wrap:wrap}
+    button{
+      padding:10px 14px; border-radius:10px; border:0; cursor:pointer;
+      font-weight:600; color:#fff; min-width:84px;
+      transition:transform .12s ease,opacity .12s;
+    }
+    button:active{transform:scale(.98)}
+    button:disabled{opacity:.48; cursor:not-allowed}
+
+    .btn-start{background:var(--ok)}
+    .btn-pause{background:var(--bad)}
+    .btn-reset{background:var(--info)}
+    .btn-lap{background:var(--accent); color:#111}
+
+    .laps{
+      margin-top:14px; text-align:left; max-height:140px; overflow:auto;
+      padding-right:6px;
+    }
+    .laps ul{list-style:none;padding:0;margin:0}
+    .laps li{
+      background:#f5f5f5; margin:6px 0; padding:8px 10px; border-radius:8px;
+      font-size:.95rem; display:flex; justify-content:space-between; gap:10px;
+    }
+    .hint{font-size:.78rem;color:#666;margin-top:8px}
+    /* scrollbar */
+    .laps::-webkit-scrollbar{width:6px}
+    .laps::-webkit-scrollbar-thumb{background:#ccc;border-radius:6px}
+  </style>
+</head>
+<body>
+
+  <div class="card" role="application" aria-label="Stopwatch">
+    <h1>⏱ Reliable Stopwatch</h1>
+    <div id="display" class="display" aria-live="polite">00:00:00.00</div>
+
+    <div class="controls" role="group" aria-label="Controls">
+      <button id="startBtn" class="btn-start" title="Start (Space)">Start</button>
+      <button id="pauseBtn" class="btn-pause" title="Pause (Space)" disabled>Pause</button>
+      <button id="lapBtn" class="btn-lap" title="Lap (L)" disabled>Lap</button>
+      <button id="resetBtn" class="btn-reset" title="Reset (R)" disabled>Reset</button>
+    </div>
+
+    <div class="laps" aria-label="Lap times">
+      <ul id="lapsList"></ul>
+    </div>
+
+    <div class="hint">Shortcuts: <strong>Space</strong> start/pause • <strong>L</strong> lap • <strong>R</strong> reset</div>
+  </div>
+
+  <script>
+    // Robust, accurate stopwatch using performance.now() + requestAnimationFrame
+    (function(){
+      // Elements
+      const display = document.getElementById('display');
+      const startBtn = document.getElementById('startBtn');
+      const pauseBtn = document.getElementById('pauseBtn');
+      const resetBtn = document.getElementById('resetBtn');
+      const lapBtn = document.getElementById('lapBtn');
+      const lapsList = document.getElementById('lapsList');
+
+      // State
+      let startTime = 0;        // performance.now() when started
+      let elapsed = 0;          // ms accumulated when paused OR current elapsed when running
+      let rafId = null;
+      let running = false;
+      let lapCount = 0;
+
+      // Format milliseconds -> "HH:MM:SS.CS" (CS = centiseconds, 2 digits)
+      function formatTime(ms){
+        const totalMs = Math.floor(ms);
+        const cs = Math.floor((totalMs % 1000) / 10); // centiseconds
+        const totalSeconds = Math.floor(totalMs / 1000);
+        const ss = totalSeconds % 60;
+        const totalMinutes = Math.floor(totalSeconds / 60);
+        const mm = totalMinutes % 60;
+        const hh = Math.floor(totalMinutes / 60);
+
+        const p = v => String(v).padStart(2,'0');
+        return `${p(hh)}:${p(mm)}:${p(ss)}.${String(cs).padStart(2,'0')}`;
+     }
+
+      // Update loop
+      function tick(now){
+        // now is high-resolution timestamp from RAF
+        elapsed = now - startTime;
+        display.textContent = formatTime(elapsed);
+        rafId = requestAnimationFrame(tick);
+      }
+
+      // Start or resume
+      function start(){
+        if (running) return;
+        // If elapsed already has value (resuming), compute startTime accordingly
+        startTime = performance.now() - elapsed;
+        rafId = requestAnimationFrame(tick);
+        running = true;
+        updateButtons();
+      }
+
+      // Pause
+      function pause(){
+        if (!running) return;
+        cancelAnimationFrame(rafId);
+        rafId = null;
+        // capture final elapsed
+        elapsed = performance.now() - startTime;
+        display.textContent = formatTime(elapsed);
+        running = false;
+        updateButtons();
+      }
+
+      // Reset
+      function reset(){
+        cancelAnimationFrame(rafId);
+        rafId = null;
+        running = false;
+        elapsed = 0;
+        lapCount = 0;
+        display.textContent = "00:00:00.00";
+        lapsList.innerHTML = "";
+        updateButtons();
+      }
+
+      // Lap
+      function lap(){
+        if (!running) return;
+        lapCount++;
+        const li = document.createElement('li');
+       li.innerHTML = `<span>Lap ${lapCount}</span><strong>${formatTime(elapsed)}</strong>`;
+        // newest first
+        lapsList.prepend(li);
+        updateButtons();
+      }
+
+      // Buttons enabled/disabled state
+      function updateButtons(){
+        startBtn.disabled = running;
+        pauseBtn.disabled = !running;
+        lapBtn.disabled = !running;
+        resetBtn.disabled = (elapsed === 0 && !running && lapCount === 0);
+      }
+
+      // Keyboard shortcuts
+      function onKey(e){
+        if (e.code === 'Space') {
+          e.preventDefault();
+          running ? pause() : start();
+        } else if (e.key.toLowerCase() === 'l') {
+          lap();
+        } else if (e.key.toLowerCase() === 'r') {
+          reset();
+        }
+      }
+
+      // Attach events
+      startBtn.addEventListener('click', start);
+      pauseBtn.addEventListener('click', pause);
+      resetBtn.addEventListener('click', reset);
+      lapBtn.addEventListener('click', lap);
+      window.addEventListener('keydown', onKey);
+
+      // Init display & buttons
+      display.textContent = "00:00:00.00";
+      updateButtons();
+
+      // defensive: if page hidden, pause to avoid drift (optional)
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && running) {
+          // pause but keep elapsed so user can resume
+          pause();
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
